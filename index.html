@@ -164,8 +164,8 @@ async function initTesseract() {
     try {
         tesseractWorker = await Tesseract.createWorker('eng', 1, { logger: () => {} });
         await tesseractWorker.setParameters({
-            tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'- ",
-            tessedit_pageseg_mode: '7',
+            tessedit_char_whitelist: "abcdefghijklmnopqrstuvwxyz'- ",
+            tessedit_pageseg_mode: '7',  // 1行テキスト
         });
         ocrReady = true;
     } catch(e) {
@@ -193,19 +193,67 @@ function levenshtein(a, b) {
     return dp[a.length][b.length];
 }
 
+// 1文字の誤認識ペア（小文字化後に起きやすいもの）
+// [認識されやすい誤り, 本来の文字]
+const CHAR_CONFUSIONS = [
+    ['y', 'r'],  // Y→r が最頻出
+    ['q', 'a'],  // q→a
+    ['o', 'a'],  // o→a
+    ['c', 'e'],  // c→e
+    ['i', 'l'],  // i→l
+    ['l', 'i'],  // l→i
+    ['u', 'n'],  // u→n
+    ['n', 'u'],  // n→u
+    ['m', 'rn'], // m→rn
+];
+
+// 正解文字列と比較しながら、1文字ずつ補正候補を探す
+function applyConfusionMap(recognized, correct) {
+    const recNS  = recognized.replace(/ /g, '');
+    const corNS  = correct.replace(/ /g, '');
+
+    // すでに一致していれば補正不要
+    if (recNS === corNS) return recognized;
+
+    // 1文字ずつ補正を試みる
+    let best = recognized;
+    let bestDist = levenshtein(recNS, corNS);
+
+    for (let i = 0; i < recognized.length; i++) {
+        const ch = recognized[i];
+        for (const [wrong, right] of CHAR_CONFUSIONS) {
+            if (ch !== wrong) continue;
+            const candidate = recognized.slice(0, i) + right + recognized.slice(i + 1);
+            const candNS = candidate.replace(/ /g, '');
+            const dist = levenshtein(candNS, corNS);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = candidate;
+            }
+        }
+    }
+    return best;
+}
+
 function judgeText(rawText, statusEl) {
-    const rec    = normalize(rawText);
-    const recNS  = normalizeNoSpace(rawText);
     const cor    = normalize(currentWord);
     const corNS  = normalizeNoSpace(currentWord);
+
+    // 小文字化 → 正解と照合しながら誤認識補正
+    const lowered   = rawText.toLowerCase().trim();
+    const corrected = applyConfusionMap(normalize(lowered), cor);
+    const rec    = corrected;
+    const recNS  = normalizeNoSpace(corrected);
 
     if (!recNS) {
         statusEl.innerHTML = '🖊️ 文字が認識できませんでした。太めに書いてみてください。';
         return false;
     }
 
+    const dispCorrected = corrected !== rawText.toLowerCase().trim()
+        ? ` → 補正: <em>${corrected}</em>` : '';
     document.getElementById('ocrResult').innerHTML =
-        `認識結果: <strong style="font-size:1.2em;color:#3a7bd5;">${rawText.trim()}</strong>`;
+        `認識結果: <strong style="font-size:1.2em;color:#3a7bd5;">${rawText.trim()}</strong>${dispCorrected}`;
 
     // ① 完全一致 / スペース無視一致
     if (rec === cor || recNS === corNS) {
