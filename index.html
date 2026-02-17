@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>タイピング練習 with 手書き認識</title>
+<style>
+    * { box-sizing: border-box; }
+    body { font-family: sans-serif; text-align: center; margin: 20px; background: #f0f4f8; }
+    h1 { color: #2c3e50; }
+    #word { font-size: 2.2em; margin: 16px; font-weight: bold; color: #2c3e50; }
+    #meaning { margin: 8px; color: #222; font-size: 1.2em; }
+    #conjugation { margin: 4px; color: #aaaab0; font-size: 1em; }
+    #explanation { margin: 4px; color: #bcbec0; font-size: 1em; }
+    #exampleEn { margin: 8px; color: #333; font-size: 1.1em; }
+    #exampleJa { margin: 4px; color: #aaaab0; font-size: 1em; }
+    #input {
+        font-size: 1.2em; padding: 10px; margin-top: 12px;
+        width: 80%; max-width: 400px; border: 2px solid #ccc;
+        border-radius: 8px; appearance: none;
+    }
+    #result { margin-top: 14px; font-weight: bold; font-size: 1.15em; min-height: 2em; }
+    #progress { margin: 8px; font-size: 1.1em; color: #444; }
+    button { margin: 4px; padding: 6px 13px; font-size: 0.98em; cursor: pointer; border-radius: 7px; border: 1px solid #aaa; background: #fff; transition: background 0.15s; }
+    button:hover { background: #e0e8f0; }
+    button:disabled { opacity: 0.38; cursor: default; }
+    .loading { color: #3a7bd5; }
+    /* タブ */
+    #modeSelector { margin: 14px 0 0 0; }
+    .modeBtn { background: #d8e3ed; border: 1px solid #b0c0d0; padding: 8px 20px; border-radius: 9px 9px 0 0; font-size: 1em; cursor: pointer; margin: 0 2px; color: #3a5068; }
+    .modeBtn.active { background: #3a7bd5; color: #fff; border-color: #3a7bd5; }
+    /* パネル共通 */
+    .inputPanel {
+        margin: 0 auto 12px auto; max-width: 900px;
+        border: 2px solid #b0c8e8; border-radius: 0 12px 12px 12px;
+        padding: 16px; background: #fff; box-shadow: 0 2px 12px rgba(60,100,160,0.07);
+    }
+    /* ペンキャンバス */
+    #penCanvas {
+        border: 2px solid #b0c8e8; border-radius: 10px;
+        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cline x1='10' y1='1' x2='10' y2='19' stroke='black' stroke-width='1.5'/%3E%3Cline x1='1' y1='10' x2='19' y2='10' stroke='black' stroke-width='1.5'/%3E%3Ccircle cx='10' cy='10' r='1.5' fill='black'/%3E%3C/svg%3E") 10 10, crosshair;
+        display: block; margin: 0 auto;
+        background: #fff; touch-action: none;
+    }
+    #penControls { margin-top: 10px; display: flex; justify-content: center; align-items: center; gap: 14px; flex-wrap: wrap; }
+    #penControls label { font-size: 0.93em; color: #444; }
+    #penColorPicker { width: 34px; height: 34px; border: none; cursor: pointer; padding: 0; border-radius: 4px; }
+    /* OCRステータス */
+    #ocrStatus { margin-top: 10px; font-size: 0.93em; color: #666; min-height: 1.4em; }
+    #ocrResult { font-size: 1.05em; color: #2c3e50; margin-top: 4px; min-height: 1.4em; }
+    /* 採点ボタン */
+    #judgeArea { margin-top: 12px; }
+    .btn-judge { background: #3a7bd5; color: #fff; border: none; padding: 9px 26px; border-radius: 9px; font-size: 1.08em; }
+    .btn-judge:hover { background: #2563b0; }
+    .btn-clear { background: #e07b20; color: #fff; border: none; padding: 7px 15px; border-radius: 8px; font-size: 0.97em; }
+    .btn-clear:hover { background: #b85f10; }
+    .answer-reveal { font-size: 1em; color: #555; margin-bottom: 8px; }
+    .answer-reveal strong { background: #fffde7; padding: 2px 10px; border-radius: 4px; font-size: 1.08em; }
+    .btn-correct { background: #3aaa5e; color: #fff; border: none; padding: 7px 20px; border-radius: 8px; font-size: 1em; }
+    .btn-correct:hover { background: #27854a; }
+    .btn-incorrect { background: #d94040; color: #fff; border: none; padding: 7px 20px; border-radius: 8px; font-size: 1em; }
+    .btn-incorrect:hover { background: #a82828; }
+    .feedback-correct { color: #1a7a3a; font-size: 1.25em; }
+    .feedback-incorrect { color: #b52020; font-size: 1.25em; }
+    /* OCRローダー */
+    .ocr-loading { display:inline-block; width:14px; height:14px; border:2px solid #ccc; border-top-color:#3a7bd5; border-radius:50%; animation:spin 0.7s linear infinite; vertical-align:middle; margin-right:5px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<h1>✏️ タイピング練習</h1>
+
+<div id="setup">
+    <h2>CSVファイル選択</h2>
+    <input type="file" id="fileSelect" accept=".csv" multiple>
+    <button onclick="startLesson()">開始</button>
+    <p><small>※複数ファイルを選択すると自動で次に進みます</small></p>
+</div>
+
+<div id="practice" style="display:none;">
+    <div id="progress"></div>
+    <div id="word"></div>
+    <div id="meaning"></div>
+    <div id="conjugation"></div>
+    <div id="exampleEn"></div>
+    <div id="exampleJa"></div>
+    <div id="explanation"></div>
+
+    <!-- モード切替タブ -->
+    <div id="modeSelector">
+        <button class="modeBtn active" id="modeBtnKeyboard" onclick="switchMode('keyboard')">⌨️ キーボード</button>
+        <button class="modeBtn" id="modeBtnPen" onclick="switchMode('pen')">✏️ ペン入力（板タブ）</button>
+    </div>
+
+    <!-- キーボードパネル -->
+    <div id="keyboardPanel" class="inputPanel">
+        <input id="input" type="text" oninput="checkInput()" autocomplete="off"
+               placeholder="ここに入力してください" inputmode="text" spellcheck="false">
+    </div>
+
+    <!-- ペンパネル -->
+    <div id="penPanel" class="inputPanel" style="display:none;">
+        <canvas id="penCanvas" width="860" height="200"></canvas>
+        <div id="penControls">
+            <label>色: <input type="color" id="penColorPicker" value="#1a237e"></label>
+            <label>太さ: <input type="range" id="penSize" min="1" max="16" value="6"> <span id="penSizeVal">6</span>px</label>
+            <button class="btn-clear" onclick="clearCanvas()">🗑️ 消去</button>
+            <button class="btn-judge" onclick="runOCR()">🔍 認識して判定</button>
+        </div>
+        <div id="ocrStatus"></div>
+        <div id="ocrResult"></div>
+        <div id="judgeArea" style="margin-top:10px;">
+            <div class="answer-reveal" id="answerRevealArea">
+                正解: <strong id="answerDisplay">？？？</strong>
+                <button onclick="toggleAnswer()" style="margin-left:8px; font-size:0.88em;">👁️ 答えを見る</button>
+            </div>
+            <button class="btn-correct" onclick="markResult(true)">⭕ 正解にする</button>
+            <button class="btn-incorrect" onclick="markResult(false)">❌ 不正解にする</button>
+        </div>
+    </div>
+
+    <!-- 共通コントロール -->
+    <div style="margin-top: 8px;">
+        <button onclick="previousWord()" id="prevBtn">⇦</button>
+        <button onclick="replayAudio()">🔊 もう一度聴く</button>
+        <button onclick="skipFile()">このファイルをスキップ</button>
+        <button onclick="nextWord()" id="nextBtn">⇨</button>
+    </div>
+    <div style="margin: 8px;">
+        <label>🎤 音声: </label>
+        <select id="voiceSelect" onchange="onVoiceChange()" style="font-size:0.97em; padding:4px 8px; border-radius:6px; border:1px solid #aaa; max-width:280px;">
+            <option value="">読み込み中...</option>
+        </select>
+    </div>
+    <div style="margin: 8px;">
+        <label>音程: </label>
+        <button onclick="adjustPitch(-0.1)">🔽</button>
+        <span id="pitchValue">1.2</span>
+        <button onclick="adjustPitch(0.1)">🔼</button>
+        <label style="margin-left:14px;">速度: </label>
+        <button onclick="adjustRate(-0.1)">🐌</button>
+        <span id="rateValue">0.9</span>
+        <button onclick="adjustRate(0.1)">🐇</button>
+    </div>
+    <div id="result"></div>
+</div>
+
+<!-- Tesseract.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+// =============================================
+// 状態管理
+// =============================================
+let allFiles = [], currentFileIndex = 0, data = [], index = 0;
+let currentWord = "", voicePitch = 1.2, voiceRate = 0.9;
+let answerVisible = false, currentMode = 'keyboard';
+let isDrawing = false, lastX = 0, lastY = 0, penCtx = null;
+let tesseractWorker = null;
+let ocrReady = false;
+
+// =============================================
+// Tesseract初期化（バックグラウンドで先読み）
+// =============================================
+async function initTesseract() {
+    try {
+        tesseractWorker = await Tesseract.createWorker('eng', 1, { logger: () => {} });
+        await tesseractWorker.setParameters({
+            tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'- ",
+            tessedit_pageseg_mode: '7',
+        });
+        ocrReady = true;
+    } catch(e) {
+        console.warn('Tesseract初期化失敗:', e);
+        ocrReady = false;
+    }
+}
+initTesseract();
+
+// =============================================
+// 正規化 & 判定ユーティリティ
+// =============================================
+function normalize(s) {
+    return s.toLowerCase().replace(/[^a-z'\- ]/g, '').replace(/\s+/g, ' ').trim();
+}
+function normalizeNoSpace(s) {
+    return normalize(s).replace(/ /g, '');
+}
+function levenshtein(a, b) {
+    const dp = Array.from({length: a.length+1}, (_,i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++)
+        for (let j = 1; j <= b.length; j++)
+            dp[i][j] = a[i-1]===b[j-1] ? dp[i-1][j-1] : 1+Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
+    return dp[a.length][b.length];
+}
+
+function judgeText(rawText, statusEl) {
+    const rec    = normalize(rawText);
+    const recNS  = normalizeNoSpace(rawText);
+    const cor    = normalize(currentWord);
+    const corNS  = normalizeNoSpace(currentWord);
+
+    if (!recNS) {
+        statusEl.innerHTML = '🖊️ 文字が認識できませんでした。太めに書いてみてください。';
+        return false;
+    }
+
+    document.getElementById('ocrResult').innerHTML =
+        `認識結果: <strong style="font-size:1.2em;color:#3a7bd5;">${rawText.trim()}</strong>`;
+
+    // ① 完全一致 / スペース無視一致
+    if (rec === cor || recNS === corNS) {
+        statusEl.innerHTML = rec !== cor ? '（スペースを除いて一致）' : '';
+        document.getElementById('result').innerHTML = '<span class="feedback-correct">⭕ 正解！</span>';
+        setTimeout(() => { index++; showWord(); }, 1000);
+        return true;
+    }
+
+    // ② レーベンシュタイン距離（スペース無視版で比較）
+    const dist = levenshtein(recNS, corNS);
+    // 許容差：短い単語は1文字、長い単語は文字数の約1/5まで
+    const threshold = corNS.length <= 3 ? 1 : Math.max(1, Math.round(corNS.length / 5));
+    if (dist <= threshold) {
+        statusEl.innerHTML = `（ほぼ一致 / 差: ${dist}文字）`;
+        document.getElementById('result').innerHTML = '<span class="feedback-correct">⭕ ほぼ正解！</span>';
+        setTimeout(() => { index++; showWord(); }, 1200);
+        return true;
+    }
+
+    statusEl.innerHTML = `❌ 不一致（認識: "${rec}"　正解: "${cor}"）`;
+    document.getElementById('result').innerHTML = '';
+    const ja = document.getElementById('judgeArea');
+    ja.style.border = '2px dashed #e07b20';
+    ja.style.borderRadius = '8px';
+    ja.style.padding = '8px';
+    setTimeout(() => { ja.style.border=''; ja.style.padding=''; }, 2500);
+    return false;
+}
+
+// =============================================
+// キャンバス前処理（膨張処理で細い線・点を太らせる）
+// =============================================
+function preprocessCanvas(srcCanvas) {
+    // Step1: 4倍に拡大（解像度向上）
+    const scale = 4;
+    const big = document.createElement('canvas');
+    big.width  = srcCanvas.width  * scale;
+    big.height = srcCanvas.height * scale;
+    const bigCtx = big.getContext('2d');
+    bigCtx.fillStyle = '#fff';
+    bigCtx.fillRect(0, 0, big.width, big.height);
+    bigCtx.drawImage(srcCanvas, 0, 0, big.width, big.height);
+
+    // Step2: グレースケール2値化（閾値180）
+    let imgData = bigCtx.getImageData(0, 0, big.width, big.height);
+    let d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+        const gray = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
+        const bw = gray < 200 ? 0 : 255;  // 少し閾値を上げて薄い線も拾う
+        d[i] = d[i+1] = d[i+2] = bw;
+        d[i+3] = 255;
+    }
+    bigCtx.putImageData(imgData, 0, 0);
+
+    // Step3: 膨張処理（Dilation）で細い線・点を太らせる
+    //  → 黒ピクセルの周囲N pxを黒に塗る
+    const dilRadius = 3; // 膨張半径（px）
+    const src = bigCtx.getImageData(0, 0, big.width, big.height);
+    const dst = bigCtx.createImageData(big.width, big.height);
+    const W = big.width, H = big.height;
+    // 全ピクセルを白で初期化
+    for (let i = 0; i < dst.data.length; i++) dst.data[i] = 255;
+
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            const idx = (y * W + x) * 4;
+            if (src.data[idx] === 0) { // 黒ピクセルを発見
+                // 周囲 dilRadius px を黒に塗る
+                for (let dy = -dilRadius; dy <= dilRadius; dy++) {
+                    for (let dx = -dilRadius; dx <= dilRadius; dx++) {
+                        const nx = x + dx, ny = y + dy;
+                        if (nx >= 0 && nx < W && ny >= 0 && ny < H) {
+                            const ni = (ny * W + nx) * 4;
+                            dst.data[ni] = dst.data[ni+1] = dst.data[ni+2] = 0;
+                            dst.data[ni+3] = 255;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    bigCtx.putImageData(dst, 0, 0);
+
+    // Step4: 余白を追加（Tesseractは周囲に余白があると精度が上がる）
+    const pad = 40;
+    const final = document.createElement('canvas');
+    final.width  = big.width  + pad * 2;
+    final.height = big.height + pad * 2;
+    const fCtx = final.getContext('2d');
+    fCtx.fillStyle = '#fff';
+    fCtx.fillRect(0, 0, final.width, final.height);
+    fCtx.drawImage(big, pad, pad);
+    return final;
+}
+
+// =============================================
+// OCR実行
+// =============================================
+async function runOCR() {
+    const canvas   = document.getElementById('penCanvas');
+    const statusEl = document.getElementById('ocrStatus');
+    const resultEl = document.getElementById('ocrResult');
+
+    if (!ocrReady) {
+        statusEl.innerHTML = '<span class="ocr-loading"></span>OCRエンジン準備中...';
+        await initTesseract();
+        if (!ocrReady) { statusEl.innerHTML = '⚠️ OCR利用不可。手動で採点してください。'; return; }
+    }
+
+    statusEl.innerHTML = '<span class="ocr-loading"></span>認識中...';
+    resultEl.innerHTML = '';
+
+    try {
+        const processed = preprocessCanvas(canvas);
+        const { data: { text } } = await tesseractWorker.recognize(processed);
+        judgeText(text, statusEl);
+    } catch(e) {
+        statusEl.innerHTML = '⚠️ 認識エラー。手動で採点してください。';
+        console.error('OCRエラー:', e);
+    }
+}
+
+// =============================================
+// ファイル読み込み
+// =============================================
+function boldify(t) { return t.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>"); }
+
+function startLesson() {
+    const fi = document.getElementById('fileSelect');
+    if (!fi.files.length) { alert('CSVファイルを選択してください'); return; }
+    allFiles = Array.from(fi.files);
+    currentFileIndex = 0;
+    document.getElementById('setup').style.display = 'none';
+    document.getElementById('practice').style.display = 'block';
+    loadCurrentFile();
+}
+
+function loadCurrentFile() {
+    if (currentFileIndex >= allFiles.length) {
+        document.getElementById('practice').style.display = 'none';
+        document.getElementById('setup').style.display = 'block';
+        alert('お疲れ様！全てのファイルが終わりました！');
+        return;
+    }
+    updateProgress();
+    document.getElementById('result').innerHTML = '<span class="loading">ファイル読み込み中...</span>';
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const rows = e.target.result.split(/\r?\n/).map(r => r.split(','));
+        data = rows.filter(r => r.length >= 2 && r[0].trim() !== '')
+            .map(r => [0,1,2,3,4,5].map(i => boldify(r[i] || "")));
+        if (!data.length) {
+            document.getElementById('result').innerHTML = 'このファイルは空です。次のファイルに進みます...';
+            setTimeout(() => { currentFileIndex++; loadCurrentFile(); }, 1000);
+            return;
+        }
+        index = 0;
+        document.getElementById('result').innerHTML = '';
+        showWord();
+    };
+    reader.onerror = () => { alert('読み込み失敗: ' + allFiles[currentFileIndex].name); currentFileIndex++; loadCurrentFile(); };
+    try { reader.readAsText(allFiles[currentFileIndex], 'UTF-8'); }
+    catch(e) { try { reader.readAsText(allFiles[currentFileIndex], 'Shift_JIS'); } catch(e2) { reader.readAsText(allFiles[currentFileIndex]); } }
+}
+
+function updateProgress() {
+    const t = `ファイル ${currentFileIndex+1}/${allFiles.length}: ${allFiles[currentFileIndex].name}`;
+    document.getElementById('progress').innerHTML = data.length ? t + ` (${index+1}/${data.length}問)` : t;
+}
+
+// =============================================
+// 問題表示
+// =============================================
+function showWord() {
+    if (index >= data.length) {
+        document.getElementById('result').innerHTML = `${allFiles[currentFileIndex].name} が完了しました！`;
+        if (currentFileIndex + 1 < allFiles.length) {
+            document.getElementById('result').innerHTML += '<br>3秒後に次のファイルに進みます...';
+            setTimeout(() => { currentFileIndex++; loadCurrentFile(); }, 3000);
+        } else {
+            setTimeout(() => {
+                document.getElementById('practice').style.display = 'none';
+                document.getElementById('setup').style.display = 'block';
+                alert('お疲れ様！全てのファイルが終わりました！');
+            }, 2000);
+        }
+        return;
+    }
+    ['word','meaning','conjugation','exampleEn','exampleJa','explanation'].forEach((id,i) => {
+        document.getElementById(id).innerHTML = data[index][i];
+    });
+    currentWord = data[index][0].replace(/<[^>]*>/g, '');
+
+    if (currentMode === 'keyboard') {
+        document.getElementById('input').value = '';
+        setTimeout(() => document.getElementById('input').focus(), 100);
+    } else {
+        clearCanvas();
+        document.getElementById('ocrStatus').innerHTML = '';
+        document.getElementById('ocrResult').innerHTML = '';
+    }
+    document.getElementById('result').innerHTML = '';
+    updateProgress(); updateNavigationButtons(); speakWord(currentWord);
+}
+
+function checkInput() {
+    if (document.getElementById('input').value.toLowerCase() === currentWord.toLowerCase()) {
+        document.getElementById('result').innerHTML = '<span class="feedback-correct">⭕ 正解！</span>';
+        setTimeout(() => { index++; showWord(); }, 500);
+    }
+}
+
+// =============================================
+// モード切替
+// =============================================
+function switchMode(mode) {
+    currentMode = mode;
+    const isPen = mode === 'pen';
+    document.getElementById('keyboardPanel').style.display = isPen ? 'none' : 'block';
+    document.getElementById('penPanel').style.display = isPen ? 'block' : 'none';
+    document.getElementById('modeBtnKeyboard').classList.toggle('active', !isPen);
+    document.getElementById('modeBtnPen').classList.toggle('active', isPen);
+    document.getElementById('result').innerHTML = '';
+    if (!isPen) setTimeout(() => document.getElementById('input').focus(), 100);
+    else { resizeCanvas(); clearCanvas(); document.getElementById('ocrStatus').innerHTML = ''; document.getElementById('ocrResult').innerHTML = ''; }
+}
+
+// =============================================
+// 自己採点（補助）
+// =============================================
+function toggleAnswer() {
+    answerVisible = !answerVisible;
+    document.getElementById('answerDisplay').textContent = answerVisible ? currentWord : '？？？';
+}
+function markResult(correct) {
+    document.getElementById('result').innerHTML = correct
+        ? '<span class="feedback-correct">⭕ 正解！</span>'
+        : `<span class="feedback-incorrect">❌ 不正解（正解: <strong>${currentWord}</strong>）</span>`;
+    setTimeout(() => { index++; showWord(); }, 900);
+}
+
+// =============================================
+// Canvas ペン入力
+// =============================================
+function resizeCanvas() {
+    const canvas = document.getElementById('penCanvas');
+    if (!canvas) return;
+    const panel = document.getElementById('penPanel');
+    const w = Math.max(200, Math.min(panel.clientWidth - 34, 1000));
+    canvas.width = w;
+    canvas.height = Math.max(130, Math.floor(w * 0.28));
+    penCtx = canvas.getContext('2d');
+    drawGuide();
+}
+function drawGuide() {
+    const canvas = document.getElementById('penCanvas');
+    if (!penCtx) return;
+    penCtx.fillStyle = '#fff';
+    penCtx.fillRect(0, 0, canvas.width, canvas.height);
+    penCtx.strokeStyle = '#c8ddf5';
+    penCtx.lineWidth = 1.2;
+    const y = canvas.height * 0.76;
+    penCtx.beginPath(); penCtx.moveTo(12, y); penCtx.lineTo(canvas.width - 12, y); penCtx.stroke();
+}
+function clearCanvas() {
+    drawGuide();
+    answerVisible = false;
+    const ad = document.getElementById('answerDisplay');
+    if (ad) ad.textContent = '？？？';
+    const ocrS = document.getElementById('ocrStatus');
+    const ocrR = document.getElementById('ocrResult');
+    if (ocrS) ocrS.innerHTML = '';
+    if (ocrR) ocrR.innerHTML = '';
+    document.getElementById('result').innerHTML = '';
+}
+function initCanvas() {
+    const canvas = document.getElementById('penCanvas');
+    penCtx = canvas.getContext('2d');
+    resizeCanvas();
+    document.getElementById('penSize').addEventListener('input', function() {
+        document.getElementById('penSizeVal').textContent = this.value;
+    });
+    window.addEventListener('resize', () => { if (currentMode === 'pen') resizeCanvas(); });
+
+    function getPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = canvas.width / rect.width, sy = canvas.height / rect.height;
+        const src = e.touches ? e.touches[0] : e;
+        return { x: (src.clientX - rect.left) * sx, y: (src.clientY - rect.top) * sy };
+    }
+    function getLW(e) {
+        const base = parseInt(document.getElementById('penSize').value);
+        if (typeof e.pressure === 'number' && e.pressure > 0 && e.pointerType === 'pen')
+            return Math.max(1.5, base * e.pressure * 2.8);
+        return base;
+    }
+    function startDraw(e) {
+        e.preventDefault(); isDrawing = true;
+        const p = getPos(e); lastX = p.x; lastY = p.y;
+        penCtx.fillStyle = document.getElementById('penColorPicker').value;
+        penCtx.beginPath(); penCtx.arc(lastX, lastY, getLW(e)/2, 0, Math.PI*2); penCtx.fill();
+    }
+    function draw(e) {
+        if (!isDrawing) return; e.preventDefault();
+        const p = getPos(e);
+        penCtx.beginPath(); penCtx.moveTo(lastX, lastY); penCtx.lineTo(p.x, p.y);
+        penCtx.strokeStyle = document.getElementById('penColorPicker').value;
+        penCtx.lineWidth = getLW(e); penCtx.lineCap = 'round'; penCtx.lineJoin = 'round';
+        penCtx.stroke(); lastX = p.x; lastY = p.y;
+    }
+    function endDraw() { isDrawing = false; }
+
+    canvas.addEventListener('pointerdown', startDraw);
+    canvas.addEventListener('pointermove', draw);
+    canvas.addEventListener('pointerup', endDraw);
+    canvas.addEventListener('pointercancel', endDraw);
+    canvas.addEventListener('pointerleave', endDraw);
+}
+document.addEventListener('DOMContentLoaded', initCanvas);
+
+// =============================================
+// ナビ
+// =============================================
+function previousWord() { if (index > 0) { index--; showWord(); } }
+function nextWord() { if (index < data.length - 1) { index++; showWord(); } }
+function skipFile() {
+    if (confirm('このファイルをスキップして次のファイルに進みますか？')) { currentFileIndex++; loadCurrentFile(); }
+}
+function updateNavigationButtons() {
+    document.getElementById('prevBtn').disabled = index === 0;
+    document.getElementById('nextBtn').disabled = index === data.length - 1;
+}
+
+// =============================================
+// TTS音声
+// =============================================
+
+// ドロップダウンに音声一覧を反映
+function populateVoiceSelect() {
+    const voices = speechSynthesis.getVoices();
+    const sel = document.getElementById('voiceSelect');
+    if (!sel || !voices.length) return;
+
+    // 現在の選択を保持（記憶 or すでに選んでいる値）
+    const saved = localStorage.getItem('selectedVoiceName');
+    const current = sel.value || saved;
+
+    const enVoices = voices.filter(v => v.lang.startsWith('en'));
+    const otherVoices = voices.filter(v => !v.lang.startsWith('en'));
+
+    sel.innerHTML = '';
+
+    if (enVoices.length) {
+        const grpEn = document.createElement('optgroup');
+        grpEn.label = '英語';
+        enVoices.forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.name;
+            opt.textContent = `${v.name} (${v.lang})`;
+            grpEn.appendChild(opt);
+        });
+        sel.appendChild(grpEn);
+    }
+
+    if (otherVoices.length) {
+        const grpOther = document.createElement('optgroup');
+        grpOther.label = 'その他';
+        otherVoices.forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.name;
+            opt.textContent = `${v.name} (${v.lang})`;
+            grpOther.appendChild(opt);
+        });
+        sel.appendChild(grpOther);
+    }
+
+    // 保存済みの音声を復元、なければデフォルト優先順
+    if (current && voices.find(v => v.name === current)) {
+        sel.value = current;
+    } else {
+        const preferred = [
+            voices.find(v => v.name.includes('Samantha (Premium)')),
+            voices.find(v => v.name.includes('Alex (Premium)')),
+            voices.find(v => v.name === 'Samantha'),
+            voices.find(v => v.name === 'Alex'),
+            voices.find(v => v.name === 'Victoria'),
+            voices.find(v => v.name === 'Karen'),
+            voices.find(v => v.lang === 'en-US' && !v.localService),
+            voices.find(v => v.lang === 'en-US'),
+            voices.find(v => v.lang.startsWith('en'))
+        ].find(v => v);
+        if (preferred) sel.value = preferred.name;
+    }
+}
+
+// 音声変更時：localStorageに保存してすぐ試し読み
+function onVoiceChange() {
+    const sel = document.getElementById('voiceSelect');
+    if (sel && sel.value) localStorage.setItem('selectedVoiceName', sel.value);
+    if (currentWord) speakWord(currentWord);
+}
+
+// 現在選択中の音声を取得
+function getSelectedVoice() {
+    const sel = document.getElementById('voiceSelect');
+    const name = sel ? sel.value : '';
+    return speechSynthesis.getVoices().find(v => v.name === name) || null;
+}
+
+// 音声リスト取得後にドロップダウンを構築
+speechSynthesis.onvoiceschanged = populateVoiceSelect;
+// 既にロード済みの場合（一部ブラウザ）
+if (speechSynthesis.getVoices().length) populateVoiceSelect();
+
+function speakWord(text) {
+    speechSynthesis.cancel();
+    const sv = getSelectedVoice();
+    function makeU(t) {
+        const u = new SpeechSynthesisUtterance(t);
+        u.lang = 'en-US'; u.rate = voiceRate; u.volume = 1.0; u.pitch = voicePitch;
+        if (sv) u.voice = sv;
+        return u;
+    }
+    const u = makeU(text);
+    u.onend = () => {
+        const ex = data[index] ? data[index][3].replace(/<[^>]*>/g, '') : '';
+        if (ex.trim()) setTimeout(() => speechSynthesis.speak(makeU(ex)), 800);
+    };
+    speechSynthesis.speak(u);
+}
+function replayAudio() { if (currentWord) speakWord(currentWord); }
+function adjustPitch(c) {
+    voicePitch = Math.max(0.1, Math.min(2.0, voicePitch+c));
+    document.getElementById('pitchValue').textContent = voicePitch.toFixed(1);
+    if (currentWord) speakWord(currentWord);
+}
+function adjustRate(c) {
+    voiceRate = Math.max(0.1, Math.min(2.0, voiceRate+c));
+    document.getElementById('rateValue').textContent = voiceRate.toFixed(1);
+    if (currentWord) speakWord(currentWord);
+}
+</script>
+</body>
+</html>
